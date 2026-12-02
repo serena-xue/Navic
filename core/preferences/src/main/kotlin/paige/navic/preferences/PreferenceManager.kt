@@ -203,5 +203,6 @@ public class PreferenceManager(
 
 	var proxyUrl by preference("")
 	var dangerousSslNoopEnabled by preference(false)
+	var lanServerAddress by preference("")
 	var alternateServerAddresses by jsonPreference<List<String>>(emptyList())
 }

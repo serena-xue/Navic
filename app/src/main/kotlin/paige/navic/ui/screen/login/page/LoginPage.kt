@@ -93,6 +93,7 @@ fun LoginPage(
 	val formState by viewModel.formState.collectAsStateWithLifecycle()
 
 	val instanceState = viewModel.instanceState
+	val lanAddressState = viewModel.lanAddressState
 	val usernameState = viewModel.usernameState
 	val passwordState = viewModel.passwordState
 
@@ -107,6 +108,7 @@ fun LoginPage(
 	val focusManager = LocalFocusManager.current
 
 	val instanceFocusRequester = remember { FocusRequester() }
+	val lanAddressFocusRequester = remember { FocusRequester() }
 	val usernameFocusRequester = remember { FocusRequester() }
 	val passwordFocusRequester = remember { FocusRequester() }
 
@@ -153,6 +155,7 @@ fun LoginPage(
 					haptics.performHapticFeedback(HapticFeedbackType.Reject)
 					when (event.field) {
 						LoginField.Instance -> instanceFocusRequester.requestFocus()
+						LoginField.LanAddress -> lanAddressFocusRequester.requestFocus()
 						LoginField.Username -> usernameFocusRequester.requestFocus()
 						LoginField.Password -> passwordFocusRequester.requestFocus()
 					}
@@ -252,6 +255,9 @@ fun LoginPage(
 					instanceState = instanceState,
 					instanceError = formState.instanceError,
 					instanceFocusRequester = instanceFocusRequester,
+					lanAddressState = lanAddressState,
+					lanAddressError = formState.lanAddressError,
+					lanAddressFocusRequester = lanAddressFocusRequester,
 					authMethod = viewModel.authMethod,
 					supportsApiKeyAuthentication = viewModel.supportsApiKeyAuthentication,
 					onAuthMethodChange = viewModel::selectAuthMethod,

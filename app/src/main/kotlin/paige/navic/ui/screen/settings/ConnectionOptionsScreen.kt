@@ -49,6 +49,7 @@ import paige.navic.ui.screen.settings.component.SettingsGroupDefaults
 import paige.navic.ui.screen.settings.component.SettingsNavItem
 import paige.navic.ui.screen.settings.component.SettingsToggleItem
 import paige.navic.util.network.PROXY_URL_REGEX
+import paige.navic.util.network.ServerAddress
 
 @Composable
 fun SettingsConnectionOptionsScreen() {
@@ -73,6 +74,37 @@ fun SettingsConnectionOptionsScreen() {
 		if (trimmed.isNotBlank()) {
 			sessionManager.updateInstanceUrl(trimmed)
 			instanceUrlField = sessionManager.instanceUrl
+		}
+	}
+
+	var lanAddressField by remember(preferenceManager.lanServerAddress) {
+		mutableStateOf(preferenceManager.lanServerAddress)
+	}
+	var lanAddressHasErrors by remember { mutableStateOf(false) }
+	val applyLanAddress = {
+		val trimmed = lanAddressField.trim()
+		if (trimmed.isBlank()) {
+			lanAddressHasErrors = false
+			lanAddressField = ""
+			if (preferenceManager.lanServerAddress.isNotEmpty()) {
+				preferenceManager.lanServerAddress = ""
+				sessionManager.refreshClient()
+				exoStateHolder.reloadNetworkDataSource()
+			}
+		} else {
+			val parsed = ServerAddress.parse(
+				trimmed,
+				ServerAddress.parse(sessionManager.instanceUrl)
+			)
+			if (parsed == null) {
+				lanAddressHasErrors = true
+			} else {
+				lanAddressHasErrors = false
+				lanAddressField = parsed.urlString
+				preferenceManager.lanServerAddress = parsed.urlString
+				sessionManager.refreshClient()
+				exoStateHolder.reloadNetworkDataSource()
+			}
 		}
 	}
 
@@ -152,6 +184,43 @@ fun SettingsConnectionOptionsScreen() {
 							if (instanceUrlHasErrors) {
 								Text(stringResource(R.string.info_incorrect_instance_url_format))
 							}
+						}
+					)
+					OutlinedTextField(
+						modifier = Modifier
+							.fillMaxWidth()
+							.onFocusChanged { focusState ->
+								if (!focusState.isFocused) {
+									applyLanAddress()
+								}
+							},
+						singleLine = true,
+						value = lanAddressField,
+						onValueChange = { newValue ->
+							lanAddressField = newValue
+							lanAddressHasErrors = false
+						},
+						isError = lanAddressHasErrors,
+						label = { Text(stringResource(R.string.option_lan_address)) },
+						placeholder = { Text(stringResource(R.string.info_lan_address_placeholder)) },
+						keyboardOptions = KeyboardOptions(
+							autoCorrectEnabled = false,
+							keyboardType = KeyboardType.Uri,
+							imeAction = ImeAction.Done
+						),
+						keyboardActions = KeyboardActions(
+							onDone = { applyLanAddress() }
+						),
+						supportingText = {
+							Text(
+								stringResource(
+									if (lanAddressHasErrors) {
+										R.string.info_incorrect_lan_address_format
+									} else {
+										R.string.subtitle_lan_address
+									}
+								)
+							)
 						}
 					)
 					OutlinedTextField(

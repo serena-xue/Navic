@@ -6,7 +6,6 @@
 
 package paige.navic.util.network
 
-import androidx.core.net.toUri
 import com.russhwolf.settings.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +22,8 @@ import paige.navic.domain.manager.session.connectivity.ConnectivityManager
 import paige.navic.domain.manager.session.connectivity.NetworkStatus
 import paige.navic.util.TTLLruCache
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.TimeUnit
 
 class NavicDnsResolver(
@@ -34,6 +35,10 @@ class NavicDnsResolver(
 		val lookupCache = TTLLruCache<String, List<InetAddress>>(
 			maxSize = 50,
 			defaultTtlMillis = TimeUnit.MINUTES.toMillis(5)
+		)
+		val lanReachabilityCache = TTLLruCache<String, Boolean>(
+			maxSize = 4,
+			defaultTtlMillis = TimeUnit.SECONDS.toMillis(30)
 		)
 		val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 	}
@@ -49,7 +54,10 @@ class NavicDnsResolver(
 	}
 
 	/* shorthand for invalidating the lookup cache */
-	fun invalidate() = lookupCache.clear()
+	fun invalidate() {
+		lookupCache.clear()
+		lanReachabilityCache.clear()
+	}
 
 	override fun lookup(hostname: String): List<InetAddress> {
 		val fromCache = lookupCache.get(hostname)
@@ -62,16 +70,48 @@ class NavicDnsResolver(
 	}
 
 	fun resolve(hostname: String): List<InetAddress> {
-		val serverDomain = settings.getStringOrNull("instanceUrl")?.toUri()?.host
+		val serverDomain = instanceAddress?.host
 		val systemAddresses = Dns.SYSTEM.lookup(hostname)
 		if (hostname != serverDomain) return systemAddresses
+
+		val lan = lanAddress
+		val lanAddresses = if (
+			lan != null && !connectivityManager.isMetered.value && isLanReachable(lan)
+		) {
+			listOfNotNull(runCatching { InetAddress.getByName(lan.host) }.getOrNull())
+		} else {
+			emptyList()
+		}
+
 		val alternates = hosts.mapNotNull {
 			runCatching {
 				InetAddress.getByName(it)
 			}.getOrNull()
 		}
 
-		return (systemAddresses + alternates).sortedByDescending { it.isLocalOrPrivate() }
+		return (lanAddresses + systemAddresses + alternates)
+			.distinctBy { it.hostAddress }
+			.sortedByDescending { it.isLocalOrPrivate() }
+	}
+
+	private val instanceAddress: ServerAddress?
+		get() = ServerAddress.parse(settings.getStringOrNull("instanceUrl").orEmpty())
+
+	private val lanAddress: ServerAddress?
+		get() = ServerAddress.parse(preferenceManager.lanServerAddress, instanceAddress)
+
+	private fun isLanReachable(address: ServerAddress): Boolean {
+		val key = "${address.host}:${address.port}"
+		lanReachabilityCache.get(key)?.let { return it }
+
+		val reachable = runCatching {
+			Socket().use { socket ->
+				socket.connect(InetSocketAddress(address.host, address.port), 500)
+			}
+		}.isSuccess
+
+		lanReachabilityCache.put(key, reachable)
+		return reachable
 	}
 
 	private val addresses: List<String>
@@ -87,27 +127,44 @@ class NavicDnsResolver(
 		get() = Interceptor { chain ->
 			var request = chain.request()
 			val host = request.url.host
+			val lan = lanAddress
 
-			val lookupResult = runBlocking {
-				withContext(Dispatchers.IO) {
-					try {
-						this@NavicDnsResolver.lookup(host)
-					} catch (_: Exception) {
-						emptyList()
+			if (
+				lan != null &&
+				host == instanceAddress?.host &&
+				!connectivityManager.isMetered.value &&
+				isLanReachable(lan)
+			) {
+				request = request.newBuilder()
+					.url(
+						request.url.newBuilder()
+							.scheme(lan.scheme)
+							.port(lan.port)
+							.build()
+					)
+					.build()
+			} else {
+				val lookupResult = runBlocking {
+					withContext(Dispatchers.IO) {
+						try {
+							this@NavicDnsResolver.lookup(host)
+						} catch (_: Exception) {
+							emptyList()
+						}
 					}
 				}
-			}
 
-			val localResolution = lookupResult.firstOrNull { it.isLocalOrPrivate() }
-			val localHost = hostMap[localResolution?.hostAddress]
+				val localResolution = lookupResult.firstOrNull { it.isLocalOrPrivate() }
+				val localHost = hostMap[localResolution?.hostAddress]
 
-			val scheme = localHost?.extractScheme() ?: "http"
-			val port = localHost?.extractPort()
+				val scheme = localHost?.extractScheme() ?: "http"
+				val port = localHost?.extractPort()
 
-			val newUrl = request.url.newBuilder().build(scheme, port)
+				val newUrl = request.url.newBuilder().build(scheme, port)
 
-			if (localResolution != null) {
-				request = request.newBuilder().url(newUrl).build()
+				if (localResolution != null) {
+					request = request.newBuilder().url(newUrl).build()
+				}
 			}
 
 			chain.proceed(request)

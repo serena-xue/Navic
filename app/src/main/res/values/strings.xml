@@ -144,6 +144,7 @@
 	<string name="subtitle_cover_art_providers">Upload cover arts so Discord can display them</string>
 	<string name="subtitle_cover_art_key_required">API key required</string>
 	<string name="subtitle_alternative_addresses">Fallback addresses to reach the music server</string>
+	<string name="subtitle_lan_address">Used automatically when the server is reachable on the local network</string>
 	<string name="subtitle_float_output">Experimental. Requires a restart. Playback speed will no longer work if this option is enabled</string>
 
 	<!-- Options -->
@@ -176,6 +177,7 @@
 	<string name="option_share_downloadable">Allow downloads</string>
 	<string name="option_share_expires">Expires</string>
 	<string name="option_account_instance">Instance URL</string>
+	<string name="option_lan_address">LAN address</string>
 	<string name="option_account_username">Username</string>
 	<string name="option_account_password">Password</string>
 	<string name="option_account_api_key">API key</string>
@@ -519,6 +521,8 @@
 	<string name="info_proxy_url_placeholder">E.g. http://127.0.0.1:8080</string>
 	<string name="info_incorrect_proxy_url_format">Incorrect proxy URL format. Supported protocols are HTTP and SOCKS.</string>
 	<string name="info_incorrect_instance_url_format">Instance URL cannot be empty</string>
+	<string name="info_lan_address_placeholder">http://192.168.1.10:4533</string>
+	<string name="info_incorrect_lan_address_format">Enter a valid LAN address</string>
 	<string name="info_chat_unsupported">Your server does not support this feature, or you are offline</string>
 	<string name="info_content_unavailable">Nothing here</string>
 	<string name="info_incorrect_credentials">Incorrect credentials. Please double-check and try again.</string>

@@ -42,6 +42,9 @@ fun LoginScreenFields(
 	instanceState: TextFieldState,
 	instanceError: Boolean,
 	instanceFocusRequester: FocusRequester,
+	lanAddressState: TextFieldState,
+	lanAddressError: Boolean,
+	lanAddressFocusRequester: FocusRequester,
 	authMethod: AuthMethod,
 	supportsApiKeyAuthentication: Boolean,
 	onAuthMethodChange: (AuthMethod) -> Unit,
@@ -83,6 +86,42 @@ fun LoginScreenFields(
 		)
 
 		LoginScreenSuggestionChips(instanceState = instanceState)
+
+		OutlinedTextField(
+			modifier = Modifier
+				.padding(horizontal = 16.dp)
+				.fillMaxWidth()
+				.focusRequester(lanAddressFocusRequester),
+			state = lanAddressState,
+			isError = lanAddressError,
+			label = { Text(stringResource(R.string.option_lan_address)) },
+			supportingText = {
+				Text(
+					stringResource(
+						if (lanAddressError) {
+							R.string.info_incorrect_lan_address_format
+						} else {
+							R.string.subtitle_lan_address
+						}
+					)
+				)
+			},
+			lineLimits = TextFieldLineLimits.SingleLine,
+			enabled = !isBusy,
+			keyboardOptions = KeyboardOptions(
+				autoCorrectEnabled = false,
+				keyboardType = KeyboardType.Uri,
+				imeAction = ImeAction.Next,
+				showKeyboardOnFocus = true
+			),
+			onKeyboardAction = KeyboardActionHandler {
+				if (authMethod == AuthMethod.Token || authMethod == AuthMethod.Jellyfin) {
+					usernameFocusRequester.requestFocus()
+				} else {
+					passwordFocusRequester.requestFocus()
+				}
+			}
+		)
 
 		AnimatedVisibility(
 			visible = authMethod != AuthMethod.Jellyfin && supportsApiKeyAuthentication

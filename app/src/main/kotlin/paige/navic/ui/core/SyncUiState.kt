@@ -14,12 +14,14 @@ sealed class SyncUiState {
 
 data class LoginFormState(
 	val instanceError: Boolean = false,
+	val lanAddressError: Boolean = false,
 	val usernameError: Boolean = false,
 	val passwordError: Boolean = false
 )
 
 enum class LoginField {
 	Instance,
+	LanAddress,
 	Username,
 	Password
 }

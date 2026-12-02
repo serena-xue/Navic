@@ -8,6 +8,7 @@ package paige.navic.domain.manager.session
 
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -33,10 +34,12 @@ import paige.navic.domain.server.AuthMethod
 import paige.navic.domain.server.InvalidCredentialsException
 import paige.navic.domain.server.jellyfin.JellyfinMusicServerFactory
 import paige.navic.domain.sync.SyncCoordinator
+import paige.navic.preferences.PreferenceManager
 import paige.navic.ui.core.LoginEvent
 import paige.navic.ui.core.LoginField
 import paige.navic.ui.core.LoginFormState
 import paige.navic.ui.util.AddressUtil
+import paige.navic.util.network.ServerAddress
 import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(FlowPreview::class)
@@ -46,12 +49,14 @@ class LoginManager(
 	private val syncManager: SyncManager,
 	private val syncCoordinator: SyncCoordinator,
 	private val downloadManager: DownloadManager,
-	private val jellyfinFactory: JellyfinMusicServerFactory
+	private val jellyfinFactory: JellyfinMusicServerFactory,
+	private val preferenceManager: PreferenceManager
 ) {
 	val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 	private val mainScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
 
 	val instanceState = TextFieldState()
+	val lanAddressState = TextFieldState()
 	val usernameState = TextFieldState()
 	val passwordState = TextFieldState()
 
@@ -69,17 +74,39 @@ class LoginManager(
 
 	private val validationShown = MutableStateFlow(false)
 
+	private data class LoginFormInput(
+		val instanceRaw: String,
+		val lanAddressRaw: String,
+		val usernameBlank: Boolean,
+		val secretBlank: Boolean,
+		val method: AuthMethod
+	)
+
 	val formState: StateFlow<LoginFormState> = combine(
-		snapshotFlow { instanceState.text.isBlank() },
+		snapshotFlow { instanceState.text.toString() },
+		snapshotFlow { lanAddressState.text.toString() },
 		snapshotFlow { usernameState.text.isBlank() },
 		snapshotFlow { passwordState.text.isBlank() },
-		snapshotFlow { authMethod },
-		validationShown
-	) { instanceBlank, usernameBlank, secretBlank, method, shown ->
+		snapshotFlow { authMethod }
+	) { instanceRaw, lanAddressRaw, usernameBlank, secretBlank, method ->
+		LoginFormInput(
+			instanceRaw = instanceRaw,
+			lanAddressRaw = lanAddressRaw,
+			usernameBlank = usernameBlank,
+			secretBlank = secretBlank,
+			method = method
+		)
+	}.combine(validationShown) { input, shown ->
+		val fallback = ServerAddress.parse(normalizeUrl(input.instanceRaw))
+		val lanAddressInvalid = input.lanAddressRaw.isNotBlank() &&
+			ServerAddress.parse(input.lanAddressRaw, fallback) == null
 		LoginFormState(
-			instanceError = shown && instanceBlank,
-			usernameError = shown && (method == AuthMethod.Token || method == AuthMethod.Jellyfin) && usernameBlank,
-			passwordError = shown && secretBlank
+			instanceError = shown && input.instanceRaw.isBlank(),
+			lanAddressError = shown && lanAddressInvalid,
+			usernameError = shown &&
+				(input.method == AuthMethod.Token || input.method == AuthMethod.Jellyfin) &&
+				input.usernameBlank,
+			passwordError = shown && input.secretBlank
 		)
 	}.stateIn(
 		scope = mainScope,
@@ -88,6 +115,7 @@ class LoginManager(
 	)
 
 	init {
+		lanAddressState.setTextAndPlaceCursorAtEnd(preferenceManager.lanServerAddress)
 		mainScope.launch {
 			snapshotFlow { instanceState.text.toString() }
 				.debounce(800.milliseconds)
@@ -119,12 +147,15 @@ class LoginManager(
 	}
 
 	suspend fun isLocalNetworkInstance(): Boolean {
-		val host = AddressUtil.extractHostFromUri(instanceState.text.toString())
-			?: return false
+		val hosts = listOfNotNull(
+			AddressUtil.extractHostFromUri(instanceState.text.toString()),
+			AddressUtil.extractHostFromUri(lanAddressState.text.toString())
+		)
+		if (hosts.isEmpty()) return false
 
 		return try {
 			withContext(Dispatchers.IO) {
-				AddressUtil.isAddressLocal(host)
+				hosts.any { AddressUtil.isAddressLocal(it) }
 			}
 		} catch (_: Exception) {
 			false
@@ -136,6 +167,11 @@ class LoginManager(
 
 		val method = authMethod
 		val url = instanceState.text.toString().trim().removeSuffix("/")
+		val rawLanAddress = lanAddressState.text.toString().trim()
+		val normalizedUrl = normalizeUrl(url)
+		val parsedLanAddress = rawLanAddress
+			.takeIf { it.isNotBlank() }
+			?.let { ServerAddress.parse(it, ServerAddress.parse(normalizedUrl)) }
 		val username = usernameState.text.toString()
 		val secret = passwordState.text.toString().let {
 			if (method == AuthMethod.ApiKey) it.trim() else it
@@ -143,6 +179,7 @@ class LoginManager(
 
 		val invalidField = when {
 			url.isBlank() -> LoginField.Instance
+			rawLanAddress.isNotBlank() && parsedLanAddress == null -> LoginField.LanAddress
 			(method == AuthMethod.Token || method == AuthMethod.Jellyfin) && username.isBlank() -> LoginField.Username
 			secret.isBlank() -> LoginField.Password
 			else -> null
@@ -154,7 +191,7 @@ class LoginManager(
 		}
 
 		scope.launch {
-			val normalizedUrl = normalizeUrl(url)
+			preferenceManager.lanServerAddress = parsedLanAddress?.urlString.orEmpty()
 
 			try {
 				_events.tryEmit(LoginEvent.Loading)

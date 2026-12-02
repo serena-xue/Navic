@@ -413,4 +413,8 @@
     <string name="action_save">保存</string>
     <string name="notice_deleted_radio">已删除电台。</string>
     <string name="notice_deleted_downloads">已删除下载。</string>
+    <string name="option_lan_address">内网地址</string>
+    <string name="subtitle_lan_address">在同一局域网且服务器可达时自动使用</string>
+    <string name="info_lan_address_placeholder">http://192.168.1.10:4533</string>
+    <string name="info_incorrect_lan_address_format">请输入有效的内网地址</string>
 </resources>
